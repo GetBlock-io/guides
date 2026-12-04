@@ -1,14 +1,14 @@
-use anyhow::Result;
+use anyhow::{Context, Result};
 use clap::Parser;
 use getblock_swap_parser::{rpc::Rpc, swap};
 use std::time::Duration;
 
+/// The endpoint is read only from the GETBLOCK_URL environment variable, never
+/// from a flag: a flag would leave the access token in shell history and in the
+/// process list.
 #[derive(Parser)]
-#[command(about = "Stream parsed DEX and launchpad swaps from a GetBlock Solana endpoint")]
+#[command(about = "Stream parsed DEX and launchpad swaps from a GetBlock Solana endpoint.\nSet GETBLOCK_URL to your endpoint, e.g. https://shared.eu-central-1.getblock.io/<ACCESS_TOKEN>/")]
 struct Args {
-    /// GetBlock endpoint, e.g. https://shared.eu-central-1.getblock.io/<ACCESS_TOKEN>/  (or set GETBLOCK_URL)
-    #[arg(long, env = "GETBLOCK_URL")]
-    url: String,
     /// Parse a single slot and exit. Without this, follow the chain tip.
     #[arg(long)]
     slot: Option<u64>,
@@ -17,15 +17,21 @@ struct Args {
     venue: Option<String>,
 }
 
+/// The first `n` characters of `s`, or all of `s` if it is shorter. Unlike
+/// `&s[..n]`, this never panics on a short or unexpected string from the node.
+fn short(s: &str, n: usize) -> &str {
+    s.get(..n).unwrap_or(s)
+}
+
 fn print(slot: u64, s: &swap::Swap) {
     println!(
         "slot {slot} {} {} sold {:.6} {} for {:.6} {} ({})",
         s.venues.join("+"),
-        &s.trader[..8],
+        short(&s.trader, 8),
         s.sold_ui(),
-        &s.sold_mint[..6],
+        short(&s.sold_mint, 6),
         s.bought_ui(),
-        &s.bought_mint[..6],
+        short(&s.bought_mint, 6),
         &s.signature
     );
 }
@@ -33,7 +39,9 @@ fn print(slot: u64, s: &swap::Swap) {
 #[tokio::main]
 async fn main() -> Result<()> {
     let a = Args::parse();
-    let rpc = Rpc::new(a.url);
+    let url = std::env::var("GETBLOCK_URL")
+        .context("set GETBLOCK_URL to your GetBlock Solana endpoint")?;
+    let rpc = Rpc::new(url)?;
     let show = |slot: u64, swaps: Vec<swap::Swap>| {
         for s in swaps.iter().filter(|s| {
             a.venue

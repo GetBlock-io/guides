@@ -1,8 +1,9 @@
 //! getBlock over a GetBlock JSON-RPC endpoint.
 
 use crate::block::Block;
-use anyhow::{anyhow, Context, Result};
+use anyhow::{anyhow, bail, Context, Result};
 use serde_json::json;
+use std::time::Duration;
 
 pub struct Rpc {
     url: String,
@@ -11,11 +12,20 @@ pub struct Rpc {
 
 impl Rpc {
     /// `url` looks like `https://shared.eu-central-1.getblock.io/<ACCESS_TOKEN>/`
-    pub fn new(url: impl Into<String>) -> Self {
-        Self {
-            url: url.into(),
-            http: reqwest::Client::new(),
+    pub fn new(url: impl Into<String>) -> Result<Self> {
+        let url = url.into();
+        // The access token travels in the URL, so never send it unencrypted.
+        if !url.starts_with("https://") {
+            bail!("the endpoint URL must start with https://");
         }
+        // Without timeouts, a node that stops answering would hang the program
+        // forever. A full block can take several seconds, so allow 60 s per call.
+        let http = reqwest::Client::builder()
+            .connect_timeout(Duration::from_secs(10))
+            .timeout(Duration::from_secs(60))
+            .build()
+            .context("building HTTP client")?;
+        Ok(Self { url, http })
     }
 
     async fn call(&self, method: &str, params: serde_json::Value) -> Result<serde_json::Value> {
