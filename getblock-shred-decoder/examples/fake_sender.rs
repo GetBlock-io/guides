@@ -7,12 +7,14 @@ use std::net::UdpSocket;
 struct Entry { num_hashes: u64, hash: [u8; 32], transactions: Vec<VersionedTransaction> }
 
 fn shreds(slot: u64, start: u32, batch: &[u8], variant: u8) -> Vec<Vec<u8>> {
-    let chunks: Vec<&[u8]> = batch.chunks(1115).collect();
+    // Chained Merkle data shred capacity: 1203 - 6*20 proof - 32 chained root - 88 headers = 963
+    let chunks: Vec<&[u8]> = batch.chunks(963).collect();
     chunks.iter().enumerate().map(|(i, c)| {
         let mut p = vec![0u8; 88];
         p[64] = variant;
         p[65..73].copy_from_slice(&slot.to_le_bytes());
         p[73..77].copy_from_slice(&(start + i as u32).to_le_bytes());
+        p[83..85].copy_from_slice(&1u16.to_le_bytes()); // parent offset: previous slot
         p[85] = if i == chunks.len() - 1 { 0x40 } else { 0 };
         p[86..88].copy_from_slice(&((88 + c.len()) as u16).to_le_bytes());
         p.extend_from_slice(c);
